@@ -2941,7 +2941,7 @@ async function doLogin() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-4';
+const PULSO_VERSION = '26.10.20-5';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -7216,7 +7216,7 @@ function saveExtra() {
 
 function deleteExtra(id) {
   if (!confirm('¿Eliminar este gasto?')) return;
-  gastosExtra = gastosExtra.filter(x => x.id !== id);
+  gastosExtra = gastosExtra.filter(x => String(x.id) !== String(id)); // comparar como texto: ids pueden ser número o string
   localStorage.setItem('wl_gastos_extra', JSON.stringify(gastosExtra));
   sbGastosExtraSync();
   renderGastosExtra();
