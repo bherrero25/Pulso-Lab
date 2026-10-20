@@ -2941,7 +2941,7 @@ async function doLogin() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-3';
+const PULSO_VERSION = '26.10.20-4';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -9312,7 +9312,8 @@ function _abrirVentanaPDF(mesActual, meses) {
     '  var labels=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];',
     '  var parts=e.fechaInicio.split("-"); if(parts.length<2) return null;',
     '  var anioI=parseInt(parts[0]),mesI=parseInt(parts[1]); if(isNaN(anioI)||isNaN(mesI)) return null;',
-    '  var cuota=e.cuotaMensual,total=e.importe,acum=e.progreso||0,cuotas=[],anio=anioI,mes=mesI-1,seg=0;',
+    '  var acumIni=(e._pagado!=null?e._pagado:(e.progreso||0));',
+    '  var cuota=e.cuotaMensual,total=e.importe,acum=acumIni,cuotas=[],anio=anioI,mes=mesI-1,seg=0;',
     '  while(acum<total&&seg<60){seg++;var mk=anio+"-"+String(mes+1).padStart(2,"0");',
     '  if(mk!==e.mesLibre){var cant=Math.min(cuota,total-acum);cuotas.push({mesKey:mk,cantidad:cant,label:labels[mes],anio:anio});acum+=cant;}',
     '  mes++;if(mes>11){mes=0;anio++;}}',
@@ -9334,7 +9335,7 @@ function _abrirVentanaPDF(mesActual, meses) {
     '  datos.gastosExtra.filter(function(e){return e.fechaInicio&&e.cuotaMensual;}).forEach(function(e){',
     '    var cuotas=_generarCuotas(e); if(!cuotas) return;',
     '    var cm=cuotas.find(function(c){return c.mesKey===mes;}); if(!cm) return;',
-    '    var pct=Math.min(100,Math.round((e.progreso||0)/e.importe*100));',
+    '    var pct=Math.min(100,Math.round(((e._pagado!=null?e._pagado:(e.progreso||0)))/e.importe*100));',
     '    planHtml+=\'<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0ede8;font-size:13px"><span>\'+e.desc+\'</span><span style="color:#8b6914;font-weight:600">\'+fmt(cm.cantidad)+\' · \'+pct+\'% completado</span></div>\';',
     '  });',
     '  var extrasHtml=datos.gastosExtra.filter(function(e){return e.estado==="pendiente";}).map(function(e){',
