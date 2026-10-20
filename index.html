@@ -2941,7 +2941,7 @@ async function doLogin() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-2';
+const PULSO_VERSION = '26.10.20-3';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -9229,6 +9229,33 @@ function renderLeasingTabla(filtro) {
 
 
 // ===== RESUMEN MENSUAL PDF =====
+// Enriquece cada gasto extra con lo realmente pagado (_pagado), usando EXACTAMENTE la misma
+// lógica que la pestaña Extras: pagos detectados en transacciones (importeReal), plan de
+// ahorro enlazado a viaje, o estado "pagado" a mano. Así el PDF y la pestaña Extras coinciden.
+function _extrasEnriquecidosPDF() {
+  return (gastosExtra || []).map(e => {
+    const autoReal = calcularImporteRealDesdeTransacciones(e);
+    let out = autoReal !== null ? {...e, importeReal: autoReal} : {...e};
+    if ((out.cuotaMensual > 0) && out.mesLibre) {
+      const vj = viajes.find(v => v.fechaInicio && v.fechaInicio.substring(0,7) === out.mesLibre);
+      if (vj) { const costeReal = gastoRealViaje(vj); if (costeReal > 0) out.importe = costeReal; }
+    }
+    let pagado;
+    if ((out.cuotaMensual > 0) && out.mesLibre) {
+      const vj = viajes.find(v => v.fechaInicio && v.fechaInicio.substring(0,7) === out.mesLibre);
+      const pagadoViaje = (vj && vj.elementos) ? vj.elementos.filter(el => el.estado === 'pagado').reduce((s,el) => s + (el.precio || 0), 0) : 0;
+      pagado = Math.min(out.importe, Math.max(out.progreso || 0, pagadoViaje));
+    } else if ((out.importeReal || 0) > 0) {
+      pagado = out.importeReal;
+    } else if ((out.estado || '').toLowerCase() === 'pagado') {
+      pagado = out.importe;
+    } else {
+      pagado = out.progreso || 0;
+    }
+    return { ...out, _pagado: pagado };
+  });
+}
+
 function generarResumenPDF() {
   const meses = [...new Set(transactions.map(t=>t.fecha.substring(0,7)))].sort().reverse();
   const mesActual = meses[0] || new Date().toISOString().substring(0,7);
@@ -9241,7 +9268,7 @@ function _abrirVentanaPDF(mesActual, meses) {
   const datosStr = JSON.stringify({
     transactions: transactions,
     saldosIniciales: saldosIniciales,
-    gastosExtra: gastosExtra,
+    gastosExtra: _extrasEnriquecidosPDF(),
     seguros: seguros,
     meses: meses
   });
@@ -9311,8 +9338,8 @@ function _abrirVentanaPDF(mesActual, meses) {
     '    planHtml+=\'<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0ede8;font-size:13px"><span>\'+e.desc+\'</span><span style="color:#8b6914;font-weight:600">\'+fmt(cm.cantidad)+\' · \'+pct+\'% completado</span></div>\';',
     '  });',
     '  var extrasHtml=datos.gastosExtra.filter(function(e){return e.estado==="pendiente";}).map(function(e){',
-    '    var queda=(e.importe||0)-(e.progreso||0); if(queda<=0.01) return "";',
-    '    var detalle=(e.progreso>0)?(\' <span style="color:#9a8f7e;font-size:11px">(quedan de \'+fmt(e.importe)+\')</span>\'):"";',
+    '    var pagado=e._pagado||0; var queda=(e.importe||0)-pagado; if(queda<=0.01) return "";',
+    '    var detalle=(pagado>0)?(\' <span style="color:#9a8f7e;font-size:11px">(quedan de \'+fmt(e.importe)+\')</span>\'):"";',
     '    return \'<div class="extra-row"><span>\'+e.desc+detalle+\'</span><span style="color:#8b6914;font-weight:500">\'+fmt(queda)+\'</span></div>\';',
     '  }).join("");',
     '  var hoy=new Date(); hoy.setHours(0,0,0,0);',
