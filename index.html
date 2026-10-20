@@ -1729,6 +1729,11 @@
               <input type="month" class="form-input" id="pf-hasta"></div>
           </div>
         </div>
+        <div style="border-top:1px solid var(--border);margin:6px 0 12px;padding-top:12px">
+          <label class="form-label">Fechas concretas (opcional)</label>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Para pagos con fecha distinta cada mes (ej: la UPM). Escribe una fecha por línea (DD/MM/AAAA). Si rellenas esto, manda sobre el "día del mes" y el plan de arriba.</div>
+          <textarea class="form-input" id="pf-fechas" rows="4" placeholder="30/09/2026&#10;21/10/2026&#10;11/11/2026&#10;04/12/2026" style="font-family:var(--font-mono);font-size:13px;resize:vertical"></textarea>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-ghost" onclick="closeModal('modalPagoFijo')">Cancelar</button>
@@ -2961,7 +2966,7 @@ async function doLogin() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.05-5';
+const PULSO_VERSION = '26.10.20-1';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3990,16 +3995,29 @@ function openPagoFijoModal(id) {
     document.getElementById('pf-notas').value = p.notas || '';
     document.getElementById('pf-desde').value = p.desde || '';
     document.getElementById('pf-hasta').value = p.hasta || '';
+    document.getElementById('pf-fechas').value = _pfFechas(p).sort().map(_fmtFechaCorta).join('\n');
   } else {
     document.getElementById('modalPagoFijoTitle').textContent = 'Nuevo pago fijo';
-    ['pf-concepto','pf-importe','pf-dia','pf-destino','pf-notas','pf-desde','pf-hasta'].forEach(i => document.getElementById(i).value = '');
+    ['pf-concepto','pf-importe','pf-dia','pf-destino','pf-notas','pf-desde','pf-hasta','pf-fechas'].forEach(i => document.getElementById(i).value = '');
     document.getElementById('pf-metodo').value = 'Transferencia';
   }
   openModal('modalPagoFijo');
 }
 
-// ¿está activo un pago este mes? Sin plan = siempre; con plan = dentro del rango desde–hasta
+// Lista de fechas concretas (YYYY-MM-DD) de un pago, o [] si no tiene
+function _pfFechas(p) { return Array.isArray(p.fechas) ? p.fechas.filter(Boolean) : []; }
+// La fecha concreta de ESTE mes (YYYY-MM-DD) o null
+function _pfFechaDelMes(p, mes) { return _pfFechas(p).find(f => f.startsWith(mes)) || null; }
+// Pasa YYYY-MM-DD a DD/MM/AAAA
+function _fmtFechaCorta(f) { if(!f) return ''; const [y,m,d]=f.split('-'); return `${d}/${m}/${y}`; }
+
+// ¿está activo un pago este mes?
+//  - con fechas concretas: activo solo si hay una fecha de ese mes
+//  - con plan desde/hasta: dentro del rango
+//  - sin nada: todos los meses
 function _pagoActivoEn(p, mes) {
+  const fechas = _pfFechas(p);
+  if (fechas.length) return fechas.some(f => f.startsWith(mes));
   if (!p.desde && !p.hasta) return true;
   if (p.desde && mes < p.desde) return false;
   if (p.hasta && mes > p.hasta) return false;
@@ -4007,6 +4025,12 @@ function _pagoActivoEn(p, mes) {
 }
 // Texto del plan para mostrar
 function _pagoPlanTexto(p) {
+  const fechas = _pfFechas(p);
+  if (fechas.length) {
+    const ord = [...fechas].sort();
+    const fmtM = f => { const [y,mm]=f.split('-'); const M=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']; return M[parseInt(mm)-1]+' '+y; };
+    return ord.length === 1 ? `fecha: ${_fmtFechaCorta(ord[0])}` : `${ord.length} fechas: ${fmtM(ord[0])} → ${fmtM(ord[ord.length-1])}`;
+  }
   if (!p.desde && !p.hasta) return '';
   const fmtM = m => { if(!m) return ''; const [y,mm]=m.split('-'); const M=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']; return M[parseInt(mm)-1]+' '+y; };
   if (p.desde && p.hasta) return `plan: ${fmtM(p.desde)} → ${fmtM(p.hasta)}`;
@@ -4026,6 +4050,8 @@ function savePagoFijo() {
     notas: document.getElementById('pf-notas').value.trim(),
     desde: document.getElementById('pf-desde').value || '',  // plan de pagos: mes inicio (YYYY-MM) o vacío
     hasta: document.getElementById('pf-hasta').value || '',  // mes fin o vacío
+    fechas: (document.getElementById('pf-fechas').value || '').split('\n')
+              .map(s => parseFecha(s.trim())).filter(Boolean).sort(),  // fechas concretas (YYYY-MM-DD)
     pagadoEn: id ? (pagosFijos.find(x => String(x.id) === String(id)) || {}).pagadoEn || '' : ''
   };
   if (!p.concepto) { alert('Pon un concepto.'); return; }
@@ -4061,7 +4087,9 @@ function renderPagosFijos() {
   const resumen = document.getElementById('pagos-resumen');
   if (!cont) return;
   const mes = _mesActualPF();
-  const todos = [...pagosFijos].sort((a,b) => (a.dia||0) - (b.dia||0));
+  // día efectivo para ordenar: si hay fecha concreta de este mes, su día; si no, el "día del mes"
+  const _diaOrden = p => { const f = _pfFechaDelMes(p, mes); return f ? parseInt(f.split('-')[2]) : (p.dia || 0); };
+  const todos = [...pagosFijos].sort((a,b) => _diaOrden(a) - _diaOrden(b));
   const items = todos.filter(p => _pagoActivoEn(p, mes));        // activos este mes (cuentan)
   const fueraTemporada = todos.filter(p => !_pagoActivoEn(p, mes)); // estacionales que no tocan este mes
   const total = items.reduce((s,p) => s + (p.importe||0), 0);
@@ -4087,11 +4115,14 @@ function renderPagosFijos() {
     const hecho = p.pagadoEn === mes && !atenuado;
     const metodoBadge = p.metodo === 'Bizum' ? 'background:rgba(55,138,221,0.12);color:#3d5a8a' : p.metodo === 'Transferencia' ? 'background:rgba(184,144,31,0.12);color:#8b6914' : 'background:var(--surface2);color:var(--muted)';
     const plan = _pagoPlanTexto(p);
+    const fechaMes = _pfFechaDelMes(p, mes);
+    // etiqueta del día: la fecha concreta de este mes si la hay; si no, "Día X" (salvo que tenga fechas concretas pero sea estacional fuera de mes)
+    const diaLabel = fechaMes ? _fmtFechaCorta(fechaMes) : (_pfFechas(p).length ? '' : `Día ${p.dia}`);
     return `<div style="display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--border);${hecho||atenuado?'opacity:0.5':''}">
       ${atenuado ? '<div style="width:22px;height:22px;flex-shrink:0"></div>' : `<div onclick="togglePagoFijoHecho('${p.id}')" title="Marcar como hecho este mes" style="width:22px;height:22px;border-radius:50%;border:2px solid ${hecho?'var(--green)':'var(--border)'};background:${hecho?'var(--green)':'transparent'};flex-shrink:0;cursor:pointer;display:flex;align-items:center;justify-content:center">${hecho?'<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>':''}</div>`}
       <div style="flex:1;min-width:0">
         <div style="font-size:14px;font-weight:600;${hecho?'text-decoration:line-through':''}">${p.concepto}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">Día ${p.dia} · <span style="padding:1px 7px;border-radius:10px;font-size:10px;${metodoBadge}">${p.metodo}</span>${p.destino?` · ${p.destino}`:''}${plan?` · <span style="color:var(--accent)">📅 ${plan}</span>`:''}${p.notas?` · ${p.notas}`:''}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${diaLabel?`${diaLabel} · `:''}<span style="padding:1px 7px;border-radius:10px;font-size:10px;${metodoBadge}">${p.metodo}</span>${p.destino?` · ${p.destino}`:''}${plan?` · <span style="color:var(--accent)">📅 ${plan}</span>`:''}${p.notas?` · ${p.notas}`:''}</div>
       </div>
       <div style="font-family:var(--font-mono);font-size:15px;font-weight:500;white-space:nowrap">${fmt2(p.importe)}</div>
       <div style="display:flex;gap:4px">
