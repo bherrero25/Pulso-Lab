@@ -2941,7 +2941,7 @@ async function doLogin() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-5';
+const PULSO_VERSION = '26.10.20-6';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -7223,7 +7223,7 @@ function deleteExtra(id) {
 }
 
 function abrirPagoParcial(id) {
-  const e = gastosExtra.find(x => x.id === id);
+  const e = gastosExtra.find(x => String(x.id) === String(id));
   if (!e) return;
   const pagado = e.pagos ? e.pagos.reduce((a,p)=>a+p.importe,0) : (e.importeReal || 0);
   const pendiente = e.importe - pagado;
@@ -7240,12 +7240,12 @@ function abrirPagoParcial(id) {
 }
 
 function guardarPagoParcial() {
-  const id = parseInt(document.getElementById('pago-parcial-id').value);
+  const id = document.getElementById('pago-parcial-id').value;
   const importe = parseFloat(document.getElementById('pago-parcial-importe').value);
   const fecha = document.getElementById('pago-parcial-fecha').value;
   const nota = document.getElementById('pago-parcial-nota').value.trim();
   if (!importe || importe <= 0) return alert('Introduce un importe válido');
-  const idx = gastosExtra.findIndex(x => x.id === id);
+  const idx = gastosExtra.findIndex(x => String(x.id) === String(id));
   if (idx < 0) return;
   if (!gastosExtra[idx].pagos) gastosExtra[idx].pagos = [];
   gastosExtra[idx].pagos.push({ id: Date.now(), importe, fecha, nota });
@@ -7260,11 +7260,11 @@ function guardarPagoParcial() {
 }
 
 function marcarCuotaExtra(id, cantidad) {
-  var e = gastosExtra.find(function(x) { return x.id === id; });
+  var e = gastosExtra.find(function(x) { return String(x.id) === String(id); });
   if (!e) return;
   var nuevoProgreso = Math.min(e.importe, (e.progreso || 0) + cantidad);
   e.progreso = nuevoProgreso;
-  gastosExtra = gastosExtra.map(function(x) { return x.id === id ? e : x; });
+  gastosExtra = gastosExtra.map(function(x) { return String(x.id) === String(id) ? e : x; });
   localStorage.setItem('wl_gastos_extra', JSON.stringify(gastosExtra));
   sbGastosExtraSync();
   renderGastosExtra();
@@ -7517,7 +7517,7 @@ function renderGastosExtra() {
             var tipo = c.esPrevio ? 'Ahorro previo' : 'Reposición';
             var boton = estaPagada ?
               '<div style="font-size:10px;color:var(--green);margin-top:4px">✅ Ahorrado</div>' :
-              '<button onclick="marcarCuotaExtra(' + e.id + ',' + c.cantidad + ')" style="margin-top:4px;font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--muted)">+ Marcar</button>';
+              '<button onclick="marcarCuotaExtra(\'' + e.id + '\',' + c.cantidad + ')" style="margin-top:4px;font-size:10px;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--surface);cursor:pointer;color:var(--muted)">+ Marcar</button>';
             return '<div style="padding:6px 10px;border-radius:4px;background:' + bg + ';border:' + border + ';min-width:90px">' +
               '<div style="font-size:9px;color:' + color + ';font-weight:500;text-transform:uppercase;letter-spacing:1px">' + tipo + '</div>' +
               '<div style="font-size:11px;font-weight:600;margin:2px 0">' + (c.label||'') + ' ' + (c.anio||'') + '</div>' +
@@ -7543,7 +7543,7 @@ function renderGastosExtra() {
         '<div><span style="padding:3px 8px;border-radius:2px;font-size:10px;font-weight:500;background:' + st.bg + ';color:' + st.color + '">' + st.txt + '</span></div>' +
         '<div style="display:flex;gap:4px">' +
         '<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px" onclick="openModalExtra(\'' + e.id + '\')">✏️</button>' +
-        (e.estado === 'pendiente' ? '<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;border-color:var(--green);color:var(--green)" onclick="abrirPagoParcial(' + e.id + ')">💳</button>' : '') +
+        (e.estado === 'pendiente' ? '<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;border-color:var(--green);color:var(--green)" onclick="abrirPagoParcial(\'' + e.id + '\')">💳</button>' : '') +
         '<button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;border-color:var(--red);color:var(--red)" onclick="deleteExtra(\'' + e.id + '\')">🗑</button>' +
         '</div></div>' + cuotasHtml + '</div>';
     }).join('') + '</div>';
@@ -8460,7 +8460,7 @@ function renderAgendaAlertas() {
       </div>
       <div style="display:flex;align-items:center;gap:10px">
         <span style="font-size:12px;font-weight:600;color:var(--blue)">Este mes</span>
-        <button onclick="marcarCuotaExtra(${e.id},${cuotaMes.cantidad})" class="btn btn-ghost" style="font-size:11px;padding:3px 8px">✓ Ahorrado</button>
+        <button onclick="marcarCuotaExtra('${e.id}',${cuotaMes.cantidad})" class="btn btn-ghost" style="font-size:11px;padding:3px 8px">✓ Ahorrado</button>
       </div>
     </div>`;
   }).join('');
@@ -9436,7 +9436,7 @@ function renderAgendaAlertas() {
       </div>
       <div style="display:flex;align-items:center;gap:10px">
         <span style="font-size:12px;font-weight:600;color:var(--blue)">Este mes</span>
-        <button onclick="marcarCuotaExtra(${e.id},${cuotaMes.cantidad})" class="btn btn-ghost" style="font-size:11px;padding:3px 8px">✓ Ahorrado</button>
+        <button onclick="marcarCuotaExtra('${e.id}',${cuotaMes.cantidad})" class="btn btn-ghost" style="font-size:11px;padding:3px 8px">✓ Ahorrado</button>
       </div>
     </div>`;
   }).join('');
