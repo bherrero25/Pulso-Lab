@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@200;300;400&display=swap" rel="stylesheet">
 <link href="./Dashboard Financiero_files/css2" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #f5f0e8;
@@ -2351,6 +2352,16 @@
       2024-01-15,Mercadona,85.30,Gasto,Alimentación,BBVA<br>
       2024-01-01,Nómina,2500,Ingreso,Nómina,ING
     </div>
+
+    <div style="border-top:2px solid var(--accent);margin:16px 0 0;padding-top:14px">
+      <div style="font-weight:600;font-size:15px;margin-bottom:6px">🏦 Importar extracto de Bankinter</div>
+      <div class="upload-zone" onclick="document.getElementById('bkFile').click()">
+        <div class="upload-icon">🏦</div>
+        <div class="upload-text">Clic para subir el <strong>Excel de movimientos de Bankinter</strong><br><span style="font-size:11px;color:var(--muted)">Se clasifica solo con tus categorías. Te enseña una vista previa antes de añadir nada. No teclear 😊</span></div>
+      </div>
+      <input type="file" id="bkFile" accept=".xlsx,.xls" style="display:none" onchange="importarBankinter(this)">
+    </div>
+
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal(&#39;modalImport&#39;)">Cerrar</button>
     </div>
@@ -2980,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-7-LAB';
+const PULSO_VERSION = '26.10.20-8-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4794,6 +4805,124 @@ function deletePasivo(id) {
   pasivos = pasivos.filter(p => p.id !== id);
   saveAll();
   renderAll();
+}
+
+// ===== IMPORTADOR BANKINTER (Pulso Lab) =====
+// Reglas que Pulso aprende: clave de concepto -> categoría (guardadas en este dispositivo).
+function _bkReglas() { try { return JSON.parse(localStorage.getItem('wl_bk_reglas') || '{}'); } catch(e) { return {}; } }
+function _bkGuardarRegla(desc, cat) {
+  if (!desc || !cat || cat === 'Otros') return;
+  const clave = _bkClave(desc); if (!clave) return;
+  const r = _bkReglas(); r[clave] = cat;
+  try { localStorage.setItem('wl_bk_reglas', JSON.stringify(r)); } catch(e) {}
+}
+// Clave normalizada: minúsculas, sin tildes, sin la fecha que Bankinter pone al final, sin rellenos.
+function _bkClave(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\s+\d{1,2}\/\d{1,2}\/\d{2,4}\s*$/, '').replace(/[#$*]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function _bkFecha(str) {
+  if (str == null) return null;
+  const m = String(str).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`; }
+  if (typeof str === 'number') { const d = new Date((str - 25569) * 86400 * 1000); return d.toISOString().split('T')[0]; }
+  return null;
+}
+function _bkImporte(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (s.indexOf(',') >= 0) return parseFloat(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.\-]/g, '')); // formato español 1.234,56
+  return parseFloat(s.replace(/[^\d.\-]/g, '')); // formato con punto decimal (-1.3)
+}
+// Mapa de comercios -> TUS categorías (aprendido de tu histórico). El orden importa.
+const _BK_MAP = [
+  [/liquidacion tarjeta|recibo visa|visa clasica|pago tarjeta credito|recibo tarjeta/, '__LIQUIDACION__'],
+  [/hipoteca|prestamo hipotec/, 'Hipoteca'],
+  [/endesa|iberdrola|\bluz\b/, 'luz'],
+  [/cure ?energia|cureenergia|naturgy|\bgas\b/, 'Gas'],
+  [/comunidad/, 'Comunidad'],
+  [/\bo2\b|movistar|vodafone|jazztel|masmovil|wifi|fibra|telefon/, 'WIFI CASA'],
+  [/spotify/, 'Spotify'],
+  [/netflix/, 'Netflix'],
+  [/apple|icloud/, 'Apple'],
+  [/ionos/, 'suscripciones'],
+  [/dreamfit|padel|pádel|decathlon|gimnasio|\bgym\b|ruiver/, 'Deporte'],
+  [/mercadona|alcampo|carrefour|lidl|simply|consum|eroski|\bdia\b|aldi|hipercor|supermercado|fruteria|fruta|charcuteria|panaderia/, 'Alimentación'],
+  [/zara|mango|parfois|bershka|stradivarius|pull|primark|h&m|massimo|cortefiel/, 'Ropa Betsabé'],
+  [/primor|sephora|druni|nuxe|perfum|cosmet|maquillaj/, 'Cosmeticos'],
+  [/farmacia|dentista|pedro barrio|adeslas|clinica|hospital|traumatolog|fisio|optica|parafarmacia/, 'Salud'],
+  [/nomina|salario|haberes/, 'NOMINA'],
+  [/\bibi\b/, 'IBI'],
+  [/seguro.*vivienda|mapfre/, 'Seguro vivienda'],
+  [/bar | bar$|restaurante|cafeteria|\bcafe\b|cerveza|pizz|kebab|burger|mcdonald|mc donald|telepizza|goiko|cena|taberna|asador|vips|foster/, 'Entretenimiento'],
+];
+function _bkCategoria(desc, tipo) {
+  const d = _bkClave(desc);
+  // 1) reglas aprendidas (exactas o por inclusión)
+  const reglas = _bkReglas();
+  if (reglas[d]) return reglas[d];
+  for (const k in reglas) { if (k && (d.includes(k) || k.includes(d))) return reglas[k]; }
+  // 2) mensualidades y pisos de los hijos por nombre
+  if (/mensualidad.*(dani|daniela)/.test(d)) return 'Mensualidad Dani';
+  if (/mensualidad.*(nico|nicolas)/.test(d)) return 'Mensualidad Nico';
+  if (/piso.*(nico|nicolas|valencia)/.test(d)) return 'Piso Valencia';
+  if (/piso.*(dani|daniela|madrid)/.test(d)) return 'Piso Madrid';
+  // 3) comercios conocidos
+  for (const [re, cat] of _BK_MAP) { if (re.test(d)) return cat; }
+  // 4) entradas de dinero genéricas
+  if (tipo === 'Ingreso' && /bizum|transferencia|trans |abono|ingreso|devolucion|pago movil/.test(d)) return 'Ingresos';
+  return 'Otros';
+}
+
+async function importarBankinter(input) {
+  const file = input.files[0]; if (!file) return;
+  if (typeof XLSX === 'undefined') { alert('No se pudo cargar el lector de Excel. Reintenta con conexión a internet.'); input.value = ''; return; }
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array', cellDates: false });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    // Cabecera REAL de Bankinter (Fecha contable | Fecha valor | Descripción | Importe | Saldo),
+    // saltando el bloque de "movimientos pendientes" de arriba.
+    let hi = -1;
+    for (let i = 0; i < Math.min(rows.length, 60); i++) {
+      const r = rows[i].map(c => String(c).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
+      if (r.includes('fecha contable') && r.some(c => c.includes('descrip')) && r.some(c => c.includes('importe'))) { hi = i; break; }
+    }
+    if (hi < 0) { alert('No reconozco el formato. Sube el Excel de MOVIMIENTOS de tu cuenta Bankinter (el que tiene "Fecha contable", "Descripción", "Importe").'); input.value = ''; return; }
+    const H = rows[hi].map(c => String(c).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
+    const cF = H.findIndex(c => c === 'fecha contable'); const cD = H.findIndex(c => c.includes('descrip')); const cI = H.findIndex(c => c.includes('importe'));
+    const nuevos = []; let liquidaciones = 0;
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i]; if (r.every(c => !String(c).trim())) continue;
+      const fecha = _bkFecha(r[cF >= 0 ? cF : 0]);
+      const desc = String(r[cD >= 0 ? cD : 2] || '').trim();
+      const imp = _bkImporte(r[cI >= 0 ? cI : 3]);
+      if (!fecha || !desc || isNaN(imp) || imp === 0) continue;
+      const tipo = imp < 0 ? 'Gasto' : 'Ingreso';
+      const cat = _bkCategoria(desc, tipo);
+      if (cat === '__LIQUIDACION__') { liquidaciones++; continue; } // liquidación de tarjeta: se excluye
+      nuevos.push({ fecha, desc, tipo, importe: Math.abs(imp), cat, cuenta: 'Bankinter' });
+    }
+    if (!nuevos.length) { alert('No encontré movimientos válidos en el archivo.'); input.value = ''; return; }
+    const existentes = new Set(transactions.map(t => `${t.fecha}|${(t.desc||'').trim().toLowerCase()}|${t.tipo}|${t.importe}`));
+    const sinDup = nuevos.filter(t => !existentes.has(`${t.fecha}|${t.desc.trim().toLowerCase()}|${t.tipo}|${t.importe}`));
+    const dups = nuevos.length - sinDup.length;
+    const otros = sinDup.filter(t => t.cat === 'Otros').length;
+    const resumen = `Extracto de Bankinter leído:\n\n` +
+      `• ${sinDup.length} movimientos nuevos para añadir\n` +
+      `• ${dups} ya los tenías (se omiten, no se duplican)\n` +
+      `• ${liquidaciones} liquidación(es) de tarjeta (se excluyen, para no contar doble)\n` +
+      `• ${otros} sin categoría clara → irán a "Otros" y los ajustas tú (Pulso lo recordará)\n\n¿Los añado?`;
+    if (!confirm(resumen)) { input.value = ''; return; }
+    let maxId = transactions.reduce((m, t) => Math.max(m, Number(t.id) || 0), Date.now());
+    sinDup.forEach((t, i) => { transactions.push({ id: maxId + 1 + i, fecha: t.fecha, desc: t.desc, tipo: t.tipo, importe: t.importe, cat: t.cat, cuenta: t.cuenta }); });
+    _txDirty = true;
+    dedupTransacciones();
+    saveAll(); populateMonthFilters(); renderAll();
+    closeModal('modalImport');
+    alert(`✓ ${sinDup.length} movimientos añadidos desde Bankinter.` + (otros ? `\n\n${otros} quedaron en "Otros": cámbiales la categoría una vez y Pulso lo recordará para la próxima.` : ''));
+    input.value = '';
+  } catch(e) { console.error(e); alert('Error al leer el Excel de Bankinter: ' + e.message); input.value = ''; }
 }
 
 // ===== CSV IMPORT =====
@@ -7749,6 +7878,8 @@ function saveTransaction() {
   } else {
     transactions.push({ id: Date.now(), fecha, desc, tipo, importe, cat, cuenta });
   }
+  // Pulso Lab aprende: al poner/cambiar la categoría a mano, lo recuerda para futuras importaciones de Bankinter.
+  try { if (typeof _bkGuardarRegla === 'function') _bkGuardarRegla(desc, cat); } catch(e) {}
   _txDirty = true;
   saveAll();
   closeModal('modalTx');
