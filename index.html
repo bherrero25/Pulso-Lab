@@ -2980,7 +2980,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-6-LAB';
+const PULSO_VERSION = '26.10.20-7-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3140,6 +3140,10 @@ const SB_KEY = 'sb_publishable_M2M2PNu2SwBuIdFtLDgNFg_1gtMdZiR';
 // Arranca con un id "imposible" que no corresponde a ningún dato real, para que la copia
 // JAMÁS pueda leer ni escribir los datos de la cuenta normal de Pulso.
 let SB_USER = (function(){ try { return localStorage.getItem('wl_lab_user') || '00000000-0000-0000-0000-000000000000'; } catch(e){ return '00000000-0000-0000-0000-000000000000'; } })();
+// PULSO LAB en MODO LOCAL: durante las pruebas no guardamos en la nube (Supabase).
+// Todo se guarda en este dispositivo (localStorage). Así el Lab es estable aunque Supabase
+// tenga incidencias, y no sale el aviso rojo de "no se pudo guardar en la nube".
+const LAB_LOCAL = true;
 let SB_TOKEN = null;   // token de sesión tras el login
 let _datosCargados = false;
 
@@ -3154,6 +3158,7 @@ async function sbGet(tabla) {
 
 // Aviso rojo persistente cuando un guardado en la nube falla (antes fallaban en silencio)
 function avisarErrorSync(contexto) {
+  if (LAB_LOCAL) return; // en modo local no avisamos de la nube: no se usa
   let bar = document.getElementById('sync-error-bar');
   if (!bar) {
     bar = document.createElement('div');
@@ -3215,6 +3220,14 @@ let _mirrorDeletePendiente = false;
 let _txDirty = false;
 
 async function guardarEnNube() {
+  if (LAB_LOCAL) {
+    // Modo local: ya se ha guardado en este dispositivo (saveAll escribe en localStorage).
+    _unsavedChanges = false; _txDirty = false;
+    mostrarEstadoSync('💾 Guardado en este dispositivo');
+    const btn = document.getElementById('btn-guardar');
+    if (btn) { btn.style.background = 'var(--green)'; btn.style.color = '#fff'; btn.textContent = '💾 Guardado'; }
+    return;
+  }
   mostrarEstadoSync('⏳ Guardando...');
   try {
     // 1) Insertar/actualizar TODO primero, sin borrar nada. Si un lote falla, se aborta
@@ -3713,6 +3726,9 @@ function dedupTransacciones() {
 
 async function cargarTodoTrasLogin() {
   _datosCargados = true;
+
+  // Modo local (Lab): no se lee de la nube; se carga todo de este dispositivo.
+  if (LAB_LOCAL) { cargarLocalYRender(); return; }
 
   // Intentar cargar desde Supabase; si falla, usar datos incrustados/localStorage
   const cargadoDesdeNube = await cargarDesdeNube();
