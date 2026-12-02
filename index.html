@@ -2991,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-12-LAB';
+const PULSO_VERSION = '26.10.20-13-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3698,13 +3698,15 @@ async function sbHijosCargar() {
 // ===== INIT =====
 document.addEventListener('DOMContentLoaded', async () => {
   const today = new Date().toISOString().split('T')[0];
-  document.getElementById('tx-fecha').value = today;
-  // Contraseña SIEMPRE al abrir: no se recuerdan sesiones entre aperturas.
-  localStorage.removeItem('wl_rt'); // borra el "recuérdame" de versiones anteriores en este dispositivo
+  const _tf = document.getElementById('tx-fecha'); if (_tf) _tf.value = today;
+  localStorage.removeItem('wl_rt');
   const vb = document.getElementById('version-badge');
   if (vb) vb.textContent = 'versión ' + PULSO_VERSION;
   comprobarVersion();
-  showLogin();
+  // PULSO LAB en modo local: sin login ni nube. Se entra directo y se cargan SOLO los datos
+  // de este dispositivo (localStorage). Así ninguna copia de la nube puede pisar lo del banco.
+  if (LAB_LOCAL) { hideLogin(); _datosCargados = true; cargarLocalYRender(); }
+  else showLogin();
 });
 
 function cargarLocalYRender() {
