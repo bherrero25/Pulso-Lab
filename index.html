@@ -2991,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-9-LAB';
+const PULSO_VERSION = '26.10.20-10-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4881,31 +4881,39 @@ async function importarBankinter(input) {
     const wb = XLSX.read(buf, { type: 'array', cellDates: false });
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-    // Detectar formato: CUENTA (Fecha contable | Descripción | Importe | Saldo) o
-    // TARJETA (Fecha operación | Comercio | Importe). Se salta el bloque de "pendientes".
+    // Detectar formato y cabecera. CUENTA: "Fecha contable|Descripción|Importe|Saldo".
+    // TARJETA: "F. Operación|Concepto/Comercio|Importe" (a veces Cargo/Abono). Salta "pendientes".
+    const esFechaCol = c => c.includes('fecha') || c.includes('operacion') || c.startsWith('f.') || c.startsWith('f ') || c === 'date' || c === 'data';
+    const esDescCol  = c => c.includes('descrip') || c.includes('comercio') || c.includes('concepto') || c.includes('establec') || c.includes('detalle') || c.includes('movimiento');
+    const esImpCol   = c => c.includes('importe') || c.includes('import') || c.includes('amount') || c.includes('cargo') || c.includes('abono');
     let hi = -1, formato = null;
     for (let i = 0; i < Math.min(rows.length, 60); i++) {
       const r = rows[i].map(c => String(c).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
-      const hayFecha = r.some(c => c.includes('fecha') || c === 'date');
-      const hayImp = r.some(c => c.includes('importe') || c.includes('cargo') || c.includes('amount'));
-      const hayDesc = r.some(c => c.includes('descrip') || c.includes('comercio') || c.includes('concepto') || c.includes('establec'));
-      if (hayFecha && hayImp && hayDesc) {
+      if (r.some(esFechaCol) && r.some(esImpCol) && r.some(esDescCol)) {
         if (r.includes('fecha contable') || r.includes('saldo')) { hi = i; formato = 'cuenta'; break; } // la cuenta manda
-        if (hi < 0) { hi = i; formato = r.some(c => c.includes('comercio')) ? 'tarjeta' : 'cuenta'; }
+        if (hi < 0) { hi = i; formato = (r.some(c => c.includes('comercio')) || r.some(c => c.includes('operacion'))) ? 'tarjeta' : 'cuenta'; }
       }
     }
-    if (hi < 0) { alert('No reconozco el formato. Sube el Excel de MOVIMIENTOS de Bankinter: el de la CUENTA (Fecha contable · Descripción · Importe) o el de la TARJETA (Fecha · Comercio · Importe).'); input.value = ''; return; }
+    if (hi < 0) { alert('No reconozco el formato de este Excel. Debería tener columnas de fecha, concepto/descripción e importe. Si sigue fallando, pásale el archivo a Claude para ajustarlo.'); input.value = ''; return; }
     const H = rows[hi].map(c => String(c).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim());
-    const cF = H.findIndex(c => c.includes('fecha') || c === 'date');
-    const cD = H.findIndex(c => c.includes('descrip') || c.includes('comercio') || c.includes('concepto') || c.includes('establec'));
-    const cI = H.findIndex(c => c.includes('importe') || c.includes('amount'));
+    const cF = H.findIndex(esFechaCol);
+    const cD = H.findIndex(esDescCol);
+    const cI = H.findIndex(c => c.includes('importe') || c.includes('import') || c.includes('amount'));
+    const cCargo = H.findIndex(c => c.includes('cargo') || c.includes('debito'));
+    const cAbono = H.findIndex(c => c.includes('abono') || c.includes('credito'));
     const cuentaLabel = formato === 'tarjeta' ? 'Bankinter tarjeta' : 'Bankinter';
     const nuevos = []; let liquidaciones = 0;
     for (let i = hi + 1; i < rows.length; i++) {
       const r = rows[i]; if (r.every(c => !String(c).trim())) continue;
       const fecha = _bkFecha(r[cF >= 0 ? cF : 0]);
       const desc = String(r[cD >= 0 ? cD : (formato === 'tarjeta' ? 1 : 2)] || '').trim();
-      const imp = _bkImporte(r[cI >= 0 ? cI : (formato === 'tarjeta' ? 2 : 3)]);
+      let imp;
+      if (cI >= 0) imp = _bkImporte(r[cI]);
+      else if (cCargo >= 0 || cAbono >= 0) { // columnas separadas Cargo / Abono
+        const cargo = cCargo >= 0 ? (_bkImporte(r[cCargo]) || 0) : 0;
+        const abono = cAbono >= 0 ? (_bkImporte(r[cAbono]) || 0) : 0;
+        imp = abono > 0 ? abono : -Math.abs(cargo);
+      } else imp = _bkImporte(r[formato === 'tarjeta' ? 2 : 3]);
       if (!fecha || !desc || isNaN(imp) || imp === 0) continue;
       // La tarjeta son casi todo COMPRAS (gasto); solo abonos/devoluciones son ingreso.
       const tipo = (formato === 'tarjeta')
