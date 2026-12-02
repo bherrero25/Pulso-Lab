@@ -2991,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-10-LAB';
+const PULSO_VERSION = '26.10.20-11-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4921,7 +4921,13 @@ async function importarBankinter(input) {
         : (imp < 0 ? 'Gasto' : 'Ingreso');
       const cat = _bkCategoria(desc, tipo);
       if (cat === '__LIQUIDACION__') { if (formato !== 'tarjeta') liquidaciones++; continue; } // la liquidación nunca se añade
-      nuevos.push({ fecha, desc, tipo, importe: Math.abs(imp), cat, cuenta: cuentaLabel });
+      // Regla de Betsabé: la NÓMINA que entra a final de mes (día >= 25) cuenta para el mes siguiente.
+      let fechaFinal = fecha;
+      if (tipo === 'Ingreso' && /nomina/.test(_bkClave(desc))) {
+        const p = fecha.split('-').map(Number);
+        if (p[2] >= 25) { const d = new Date(p[0], p[1], 1); fechaFinal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; }
+      }
+      nuevos.push({ fecha: fechaFinal, desc, tipo, importe: Math.abs(imp), cat, cuenta: cuentaLabel });
     }
     if (!nuevos.length) { alert('No encontré movimientos válidos en el archivo.'); input.value = ''; return; }
     const existentes = new Set(transactions.map(t => `${t.fecha}|${(t.desc||'').trim().toLowerCase()}|${t.tipo}|${t.importe}`));
