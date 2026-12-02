@@ -746,6 +746,11 @@
     body.keyboard-open .mobile-tabbar { display: none !important; }
     body.keyboard-open main { padding-bottom: 16px !important; }
   }
+
+  /* Marcar un apunte que ya he comprobado contra Pulso (clic en la fila) */
+  #tbodyAll tr { cursor: pointer; }
+  #tbodyAll tr.tx-marcada { background: rgba(80, 200, 120, 0.16); }
+  #tbodyAll tr.tx-marcada td:first-child { box-shadow: inset 3px 0 0 var(--green, #50c878); }
 </style>
 <script id="datos-incrustados" type="application/json">{}</script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231C1810'/%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='64' y2='64' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23FFE99A'/%3E%3Cstop offset='40%25' stop-color='%23F5C842'/%3E%3Cstop offset='75%25' stop-color='%23D4920A'/%3E%3Cstop offset='100%25' stop-color='%23A07820'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='10' y='8' width='6' height='48' rx='3' fill='url(%23g)'/%3E%3Cpath d='M16 8 C36 8 42 14 42 24 C42 34 36 40 16 40' stroke='url(%23g)' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3Crect x='36' y='38' width='5' height='18' rx='2.5' fill='url(%23g)' opacity='.62'/%3E%3Crect x='44' y='30' width='5' height='26' rx='2.5' fill='url(%23g)' opacity='.80'/%3E%3Crect x='52' y='20' width='5' height='36' rx='2.5' fill='url(%23g)'/%3E%3C/svg%3E">
@@ -829,6 +834,7 @@
       </div>
     </div>
     <button class="btn btn-ghost" onclick="lockDashboard()" data-tip="Bloquear con PIN">🔒</button>
+    <button class="btn btn-ghost" onclick="reCategorizarBankinter()" style="border-color:var(--accent);color:var(--accent)" data-tip="Volver a aplicar las reglas de categoría sin reimportar">🔄 Re-categorizar</button>
     <button class="btn btn-ghost" onclick="resetAllData()" style="border-color:#e05c5c;color:#e05c5c" data-tip="Borrar todos los datos">🗑 Borrar todo</button>
     <button id="btn-guardar" class="btn btn-ghost" onclick="guardarEnNube()" style="border-color: var(--accent); color: rgb(255, 255, 255); background: var(--green);">☁️ Guardado</button><span id="sync-status" style="font-size: 11px; color: var(--muted); margin-left: 8px; font-family: var(--font-mono);">☁️ Guardado</span>
     <button class="btn btn-gold" onclick="openModalTxNueva()">+ Añadir</button>
@@ -2991,7 +2997,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-14-LAB';
+const PULSO_VERSION = '26.10.20-15-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3429,6 +3435,22 @@ function mostrarEstadoSync(texto) {
 let transactions = [];
 let funds = [];
 let activos = [];
+
+// ===== Apuntes marcados (comprobados contra Pulso) — persisten en este dispositivo =====
+function _marcadosSet() {
+  try { return new Set(JSON.parse(localStorage.getItem('wl_marcados') || '[]').map(String)); }
+  catch(e) { return new Set(); }
+}
+function _marcadosGuardar(set) {
+  try { localStorage.setItem('wl_marcados', JSON.stringify([...set])); } catch(e){}
+}
+function toggleMarca(row, id) {
+  const set = _marcadosSet();
+  id = String(id);
+  if (set.has(id)) { set.delete(id); row && row.classList.remove('tx-marcada'); }
+  else { set.add(id); row && row.classList.add('tx-marcada'); }
+  _marcadosGuardar(set);
+}
 let pasivos = [];
 let budgets = {};
 let saldosIniciales = {};
@@ -4513,8 +4535,9 @@ function renderTxTable() {
     tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">📋</div>Sin transacciones</div></td></tr>`;
     return;
   }
+  const _marc = _marcadosSet();
   tbody.innerHTML = txs.map(t => `
-    <tr>
+    <tr class="${_marc.has(String(t.id))?'tx-marcada':''}" onclick="toggleMarca(this, '${t.id}')">
       <td style="color:var(--muted);font-size:12px">${t.fecha}</td>
       <td>${t.desc}</td>
       <td><span class="cat-badge">${t.cat}</span></td>
@@ -4522,8 +4545,8 @@ function renderTxTable() {
       <td style="color:var(--muted);font-size:12px">${t.cuenta||'—'}</td>
       <td style="text-align:right"><span class="${t.tipo==='Ingreso'?'amount-pos':'amount-neg'}">${t.tipo==='Ingreso'?'+':'-'}${fmt(t.importe)}</span></td>
       <td style="text-align:right;display:flex;gap:4px;justify-content:flex-end">
-        <button onclick="editTx(${t.id})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px;padding:2px 6px">✏️</button>
-        <button onclick="deleteTx(${t.id})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 6px">✕</button>
+        <button onclick="event.stopPropagation(); editTx(${t.id})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px;padding:2px 6px">✏️</button>
+        <button onclick="event.stopPropagation(); deleteTx(${t.id})" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 6px">✕</button>
       </td>
     </tr>
   `).join('');
@@ -4869,7 +4892,13 @@ const _BK_MAP_IMP = [
   [/bizum de nicolas valls/, 219, 'Piso Valencia'],   // Nico paga su mitad del piso de Valencia
   [/bizum de nicolas valls/, 50, 'Mensualidad Nico'],  // devolución de parte de la mensualidad
   [/daniela valls herrero/, 27, 'WIFI CASA'],          // Daniela te paga su parte de la fibra
+  // "TRANS INM BETSABE BBVA": mismo concepto, el destino depende del importe
   [/betsabe bbva/, 666, 'Hipoteca'],
+  [/betsabe bbva/, 57, 'Comunidad'],
+  [/betsabe bbva/, 65, 'UPV Valencia'],          // UPV (Nico)
+  [/betsabe bbva/, 98, 'Ortodoncia Daniela'],    // dentista Daniela
+  [/betsabe bbva/, 163, 'IBI'],
+  [/betsabe bbva/, 121, 'UPM Madrid'],           // UPM (Daniela)
 ];
 function _bkCategoria(desc, tipo, esTarjeta, importe) {
   const d = _bkClave(desc);
@@ -4892,6 +4921,25 @@ function _bkCategoria(desc, tipo, esTarjeta, importe) {
   // 5) una compra con tarjeta que no encaja suele ser comer/beber fuera -> Entretenimiento
   if (esTarjeta && tipo === 'Gasto') return 'Entretenimiento';
   return 'Otros';
+}
+
+// Vuelve a aplicar las reglas de categoría sobre lo ya importado (sin reimportar).
+// Respeta lo que hayas corregido a mano: las reglas aprendidas mandan.
+function reCategorizarBankinter() {
+  const esBanco = t => /bankinter/i.test(t.cuenta || '');
+  const total = transactions.filter(esBanco).length;
+  if (!total) { alert('No hay movimientos de Bankinter que re-categorizar.'); return; }
+  if (!confirm(`Voy a volver a aplicar las reglas de categoría sobre ${total} movimientos de Bankinter.\n\nLo que hayas corregido a mano se respeta (las reglas aprendidas mandan). ¿Continuar?`)) return;
+  let cambiados = 0;
+  transactions.forEach(t => {
+    if (!esBanco(t)) return;
+    const esTarjeta = /tarjeta/i.test(t.cuenta || '');
+    const nueva = _bkCategoria(t.desc, t.tipo, esTarjeta, t.importe);
+    if (nueva && nueva !== t.cat) { t.cat = nueva; cambiados++; }
+  });
+  saveAll();
+  renderAll();
+  alert(`Listo. ${cambiados} movimiento(s) cambiaron de categoría.`);
 }
 
 async function importarBankinter(input) {
