@@ -2991,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-11-LAB';
+const PULSO_VERSION = '26.10.20-12-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4838,30 +4838,32 @@ const _BK_MAP = [
   [/liquidacion tarjeta|recibo visa|visa clasica|pago tarjeta credito|recibo tarjeta/, '__LIQUIDACION__'],
   [/hipoteca|prestamo hipotec/, 'Hipoteca'],
   [/endesa|iberdrola|\bluz\b/, 'luz'],
-  [/cure ?energia|cureenergia|naturgy|\bgas\b/, 'Gas'],
+  [/cure ?energia|cureenergia|curenerg|naturgy|\bgas\b/, 'Gas'],
   [/comunidad/, 'Comunidad'],
   [/\bo2\b|movistar|vodafone|jazztel|masmovil|wifi|fibra|telefon/, 'WIFI CASA'],
   [/spotify/, 'Spotify'],
   [/netflix/, 'Netflix'],
   [/apple|icloud/, 'Apple'],
   [/ionos/, 'suscripciones'],
-  [/dreamfit|padel|pádel|decathlon|gimnasio|\bgym\b|ruiver/, 'Deporte'],
+  [/colegio.*economist/, 'Colegio economistas'],
+  [/peluquer/, 'Peluqueria'],
+  [/\bgolf\b|club de golf|club de campo|\bski\b|esqui|nautica|mas por menos deporte|dreamfit|padel|pádel|decathlon|gimnasio|\bgym\b|ruiver/, 'Deporte'],
   [/mercadona|alcampo|carrefour|lidl|simply|consum|eroski|\bdia\b|aldi|hipercor|supermercado|fruteria|fruta|charcuteria|panaderia/, 'Alimentación'],
   [/zara|mango|parfois|bershka|stradivarius|pull|primark|h&m|massimo|cortefiel/, 'Ropa Betsabé'],
   [/primor|sephora|druni|nuxe|perfum|cosmet|maquillaj/, 'Cosmeticos'],
-  [/farmacia|dentista|pedro barrio|adeslas|clinica|hospital|traumatolog|fisio|optica|parafarmacia/, 'Salud'],
+  [/optimus salud|farmacia|dentista|pedro barrio|adeslas|clinica|hospital|traumatolog|fisio|optica|parafarmacia|\bsalud\b/, 'Salud'],
   [/nomina|salario|haberes/, 'NOMINA'],
   [/\bibi\b/, 'IBI'],
   [/seguro.*vivienda|mapfre/, 'Seguro vivienda'],
-  [/bar | bar$|restaurante|cafeteria|\bcafe\b|cerveza|pizz|kebab|burger|mcdonald|mc donald|telepizza|goiko|cena|taberna|asador|vips|foster/, 'Entretenimiento'],
+  [/bar | bar$|restaurante|cafeteria|\bcafe\b|cerveza|pizz|kebab|burger|mcdonald|mc donald|telepizza|goiko|cena|taberna|asador|vips|foster|bodega|vino|wine|meson|cocinad|catering|kiosko|hotel|enoturism|gastro|molleteria|tavina|lambuzo|jaleo|la granja/, 'Entretenimiento'],
 ];
-function _bkCategoria(desc, tipo) {
+function _bkCategoria(desc, tipo, esTarjeta) {
   const d = _bkClave(desc);
   // 1) reglas aprendidas (exactas o por inclusión)
   const reglas = _bkReglas();
   if (reglas[d]) return reglas[d];
   for (const k in reglas) { if (k && (d.includes(k) || k.includes(d))) return reglas[k]; }
-  // 2) mensualidades y pisos de los hijos por nombre
+  // 2) mensualidades y pisos de los hijos por nombre explícito
   if (/mensualidad.*(dani|daniela)/.test(d)) return 'Mensualidad Dani';
   if (/mensualidad.*(nico|nicolas)/.test(d)) return 'Mensualidad Nico';
   if (/piso.*(nico|nicolas|valencia)/.test(d)) return 'Piso Valencia';
@@ -4869,7 +4871,9 @@ function _bkCategoria(desc, tipo) {
   // 3) comercios conocidos
   for (const [re, cat] of _BK_MAP) { if (re.test(d)) return cat; }
   // 4) entradas de dinero genéricas
-  if (tipo === 'Ingreso' && /bizum|transferencia|trans |abono|ingreso|devolucion|pago movil/.test(d)) return 'Ingresos';
+  if (tipo === 'Ingreso' && /bizum|transferencia|transf|trans |abono|ingreso|devolucion|pago movil/.test(d)) return 'Ingresos';
+  // 5) una compra con tarjeta que no encaja suele ser comer/beber fuera -> Entretenimiento
+  if (esTarjeta && tipo === 'Gasto') return 'Entretenimiento';
   return 'Otros';
 }
 
@@ -4919,7 +4923,7 @@ async function importarBankinter(input) {
       const tipo = (formato === 'tarjeta')
         ? (/abono|devoluci|bonificaci|reintegro/.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto')
         : (imp < 0 ? 'Gasto' : 'Ingreso');
-      const cat = _bkCategoria(desc, tipo);
+      const cat = _bkCategoria(desc, tipo, formato === 'tarjeta');
       if (cat === '__LIQUIDACION__') { if (formato !== 'tarjeta') liquidaciones++; continue; } // la liquidación nunca se añade
       // Regla de Betsabé: la NÓMINA que entra a final de mes (día >= 25) cuenta para el mes siguiente.
       let fechaFinal = fecha;
