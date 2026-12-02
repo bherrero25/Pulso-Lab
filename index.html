@@ -2991,7 +2991,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-13-LAB';
+const PULSO_VERSION = '26.10.20-14-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4848,6 +4848,7 @@ const _BK_MAP = [
   [/apple|icloud/, 'Apple'],
   [/ionos/, 'suscripciones'],
   [/colegio.*economist/, 'Colegio economistas'],
+  [/juan carlos forner/, 'Piso Valencia'],            // alquiler del piso de Valencia (lo pagas tú a Juan Carlos)
   [/peluquer/, 'Peluqueria'],
   [/\bgolf\b|club de golf|club de campo|\bski\b|esqui|nautica|mas por menos deporte|dreamfit|padel|pádel|decathlon|gimnasio|\bgym\b|ruiver/, 'Deporte'],
   [/mercadona|alcampo|carrefour|lidl|simply|consum|eroski|\bdia\b|aldi|hipercor|supermercado|fruteria|fruta|charcuteria|panaderia/, 'Alimentación'],
@@ -4859,13 +4860,27 @@ const _BK_MAP = [
   [/seguro.*vivienda|mapfre/, 'Seguro vivienda'],
   [/bar | bar$|restaurante|cafeteria|\bcafe\b|cerveza|pizz|kebab|burger|mcdonald|mc donald|telepizza|goiko|cena|taberna|asador|vips|foster|bodega|vino|wine|meson|cocinad|catering|kiosko|hotel|enoturism|gastro|molleteria|tavina|lambuzo|jaleo|la granja/, 'Entretenimiento'],
 ];
-function _bkCategoria(desc, tipo, esTarjeta) {
+// Reglas por DESCRIPCIÓN + IMPORTE: mismo nombre en el banco pero pagan cosas distintas
+// según el importe (bizums/transferencias a los hijos y a BBVA). Tolerancia ±2 €.
+const _BK_MAP_IMP = [
+  [/bizum a daniela valls/, 324, 'Piso Madrid'],
+  [/bizum a daniela valls/, 200, 'Mensualidad Dani'],
+  [/bizum a nicolas valls/, 200, 'Mensualidad Nico'],
+  [/bizum de nicolas valls/, 219, 'Piso Valencia'],   // Nico paga su mitad del piso de Valencia
+  [/bizum de nicolas valls/, 50, 'Mensualidad Nico'],  // devolución de parte de la mensualidad
+  [/daniela valls herrero/, 27, 'WIFI CASA'],          // Daniela te paga su parte de la fibra
+  [/betsabe bbva/, 666, 'Hipoteca'],
+];
+function _bkCategoria(desc, tipo, esTarjeta, importe) {
   const d = _bkClave(desc);
+  const imp = Math.abs(Number(importe) || 0);
   // 1) reglas aprendidas (exactas o por inclusión)
   const reglas = _bkReglas();
   if (reglas[d]) return reglas[d];
   for (const k in reglas) { if (k && (d.includes(k) || k.includes(d))) return reglas[k]; }
-  // 2) mensualidades y pisos de los hijos por nombre explícito
+  // 2) reglas por descripción + importe (mismo nombre, distinto fin según el importe)
+  for (const [re, amt, cat] of _BK_MAP_IMP) { if (re.test(d) && Math.abs(imp - amt) <= 2) return cat; }
+  // 3) mensualidades y pisos de los hijos por nombre explícito
   if (/mensualidad.*(dani|daniela)/.test(d)) return 'Mensualidad Dani';
   if (/mensualidad.*(nico|nicolas)/.test(d)) return 'Mensualidad Nico';
   if (/piso.*(nico|nicolas|valencia)/.test(d)) return 'Piso Valencia';
@@ -4925,7 +4940,7 @@ async function importarBankinter(input) {
       const tipo = (formato === 'tarjeta')
         ? (/abono|devoluci|bonificaci|reintegro/.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto')
         : (imp < 0 ? 'Gasto' : 'Ingreso');
-      const cat = _bkCategoria(desc, tipo, formato === 'tarjeta');
+      const cat = _bkCategoria(desc, tipo, formato === 'tarjeta', Math.abs(imp));
       if (cat === '__LIQUIDACION__') { if (formato !== 'tarjeta') liquidaciones++; continue; } // la liquidación nunca se añade
       // Regla de Betsabé: la NÓMINA que entra a final de mes (día >= 25) cuenta para el mes siguiente.
       let fechaFinal = fecha;
