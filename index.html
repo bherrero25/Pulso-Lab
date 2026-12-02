@@ -2997,7 +2997,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-15-LAB';
+const PULSO_VERSION = '26.10.20-16-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4923,6 +4923,9 @@ function _bkCategoria(desc, tipo, esTarjeta, importe) {
   return 'Otros';
 }
 
+// Abono/devolución/anulación en la tarjeta => es dinero que vuelve (Ingreso), no un gasto.
+const _ESABONO_TARJETA = /abono|devoluci|bonificaci|reintegro|anulaci|anul\b|retroces/;
+
 // Vuelve a aplicar las reglas de categoría sobre lo ya importado (sin reimportar).
 // Respeta lo que hayas corregido a mano: las reglas aprendidas mandan.
 function reCategorizarBankinter() {
@@ -4934,12 +4937,14 @@ function reCategorizarBankinter() {
   transactions.forEach(t => {
     if (!esBanco(t)) return;
     const esTarjeta = /tarjeta/i.test(t.cuenta || '');
+    // Corregir tipo: una anulación/abono/devolución en la tarjeta es Ingreso, no Gasto.
+    if (esTarjeta && t.tipo === 'Gasto' && _ESABONO_TARJETA.test(_bkClave(t.desc))) { t.tipo = 'Ingreso'; cambiados++; }
     const nueva = _bkCategoria(t.desc, t.tipo, esTarjeta, t.importe);
     if (nueva && nueva !== t.cat) { t.cat = nueva; cambiados++; }
   });
   saveAll();
   renderAll();
-  alert(`Listo. ${cambiados} movimiento(s) cambiaron de categoría.`);
+  alert(`Listo. ${cambiados} corrección(es) aplicadas.`);
 }
 
 async function importarBankinter(input) {
@@ -4984,9 +4989,9 @@ async function importarBankinter(input) {
         imp = abono > 0 ? abono : -Math.abs(cargo);
       } else imp = _bkImporte(r[formato === 'tarjeta' ? 2 : 3]);
       if (!fecha || !desc || isNaN(imp) || imp === 0) continue;
-      // La tarjeta son casi todo COMPRAS (gasto); solo abonos/devoluciones son ingreso.
+      // La tarjeta son casi todo COMPRAS (gasto); solo abonos/devoluciones/anulaciones son ingreso.
       const tipo = (formato === 'tarjeta')
-        ? (/abono|devoluci|bonificaci|reintegro/.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto')
+        ? (_ESABONO_TARJETA.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto')
         : (imp < 0 ? 'Gasto' : 'Ingreso');
       const cat = _bkCategoria(desc, tipo, formato === 'tarjeta', Math.abs(imp));
       if (cat === '__LIQUIDACION__') { if (formato !== 'tarjeta') liquidaciones++; continue; } // la liquidación nunca se añade
