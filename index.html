@@ -2997,7 +2997,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-16-LAB';
+const PULSO_VERSION = '26.10.20-17-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -4976,6 +4976,13 @@ async function importarBankinter(input) {
     const cCargo = H.findIndex(c => c.includes('cargo') || c.includes('debito'));
     const cAbono = H.findIndex(c => c.includes('abono') || c.includes('credito'));
     const cuentaLabel = formato === 'tarjeta' ? 'Bankinter tarjeta' : 'Bankinter';
+    // ¿El extracto de la tarjeta trae signo (gastos en negativo, abonos en positivo)?
+    // Si lo trae, nos fiamos del signo; si viene todo en positivo, decidimos por el concepto.
+    let tarjetaConSigno = false;
+    if (formato === 'tarjeta') {
+      if (cCargo >= 0 || cAbono >= 0) tarjetaConSigno = true; // columnas Cargo/Abono => ya hay signo
+      else if (cI >= 0) { for (let i = hi + 1; i < rows.length; i++) { const v = _bkImporte(rows[i][cI]); if (!isNaN(v) && v < 0) { tarjetaConSigno = true; break; } } }
+    }
     const nuevos = []; let liquidaciones = 0;
     for (let i = hi + 1; i < rows.length; i++) {
       const r = rows[i]; if (r.every(c => !String(c).trim())) continue;
@@ -4989,9 +4996,11 @@ async function importarBankinter(input) {
         imp = abono > 0 ? abono : -Math.abs(cargo);
       } else imp = _bkImporte(r[formato === 'tarjeta' ? 2 : 3]);
       if (!fecha || !desc || isNaN(imp) || imp === 0) continue;
-      // La tarjeta son casi todo COMPRAS (gasto); solo abonos/devoluciones/anulaciones son ingreso.
+      // Tarjeta: si el banco trae signo, nos fiamos (positivo=Ingreso, negativo=Gasto).
+      // Si viene todo en positivo, un abono/devolución/anulación en el concepto es Ingreso.
       const tipo = (formato === 'tarjeta')
-        ? (_ESABONO_TARJETA.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto')
+        ? (tarjetaConSigno ? (imp > 0 ? 'Ingreso' : 'Gasto')
+                           : (_ESABONO_TARJETA.test(_bkClave(desc)) ? 'Ingreso' : 'Gasto'))
         : (imp < 0 ? 'Gasto' : 'Ingreso');
       const cat = _bkCategoria(desc, tipo, formato === 'tarjeta', Math.abs(imp));
       if (cat === '__LIQUIDACION__') { if (formato !== 'tarjeta') liquidaciones++; continue; } // la liquidación nunca se añade
