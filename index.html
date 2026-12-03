@@ -2333,7 +2333,13 @@
     </div>
     <div class="form-group">
       <label class="form-label">Cuenta</label>
-      <input type="text" class="form-input" id="tx-cuenta" placeholder="Ej: BBVA, ING...">
+      <input type="text" class="form-input" id="tx-cuenta" placeholder="Ej: Efectivo, Bankinter..." list="cuentas-sugeridas">
+      <datalist id="cuentas-sugeridas">
+        <option value="Efectivo"></option>
+        <option value="Bankinter"></option>
+        <option value="Bankinter tarjeta"></option>
+      </datalist>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">Pon <b>Efectivo</b> y el apunte aparece solo en Tesorería 💵</div>
     </div>
     <div class="modal-footer" style="position:sticky;bottom:0;margin:0;padding:12px 0 40px 0;">
       <button class="btn btn-ghost" onclick="closeModal('modalTx')">Cancelar</button>
@@ -2997,7 +3003,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-18-LAB';
+const PULSO_VERSION = '26.10.20-19-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
