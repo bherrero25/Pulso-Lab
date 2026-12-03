@@ -2997,7 +2997,7 @@ async function crearCuenta() {
 
 // ===== DETECTOR DE VERSIÓN NUEVA =====
 // Evita que un ordenador se quede con una versión vieja en caché sin enterarse.
-const PULSO_VERSION = '26.10.20-17-LAB';
+const PULSO_VERSION = '26.10.20-18-LAB';
 async function comprobarVersion() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3742,18 +3742,21 @@ function cargarLocalYRender() {
 // tipo e importe). Se ejecuta sola al cargar y al importar, así la app nunca muestra
 // un movimiento repetido, pulses el botón que pulses. Devuelve cuántos quitó.
 function dedupTransacciones() {
+  // Solo quita copias accidentales con el MISMO id. No colapsa apuntes de igual
+  // fecha/concepto/importe, porque pueden ser dos cargos reales (p.ej. dos "Retos Padel -6"
+  // el mismo día). El extracto del banco es la verdad; si lista dos, son dos.
   const visto = new Set();
   const limpio = [];
   let quitados = 0;
   for (const t of (transactions || [])) {
-    const k = `${t.fecha}|${(t.desc || '').trim().toLowerCase()}|${t.tipo}|${t.importe}`;
-    if (visto.has(k)) { quitados++; continue; }
-    visto.add(k);
+    const k = (t.id == null) ? null : String(t.id);
+    if (k !== null && visto.has(k)) { quitados++; continue; }
+    if (k !== null) visto.add(k);
     limpio.push(t);
   }
   if (quitados > 0) {
     transactions = limpio;
-    _txDirty = true; // hemos limpiado duplicados: hay que reflejarlo en la nube
+    _txDirty = true;
     try { localStorage.setItem('wl_tx', JSON.stringify(transactions)); } catch(e) {}
   }
   return quitados;
@@ -5013,8 +5016,15 @@ async function importarBankinter(input) {
       nuevos.push({ fecha: fechaFinal, desc, tipo, importe: Math.abs(imp), cat, cuenta: cuentaLabel });
     }
     if (!nuevos.length) { alert('No encontré movimientos válidos en el archivo.'); input.value = ''; return; }
-    const existentes = new Set(transactions.map(t => `${t.fecha}|${(t.desc||'').trim().toLowerCase()}|${t.tipo}|${t.importe}`));
-    const sinDup = nuevos.filter(t => !existentes.has(`${t.fecha}|${t.desc.trim().toLowerCase()}|${t.tipo}|${t.importe}`));
+    // Anti-duplicados por multiplicidad: si el fichero trae 2 cargos iguales el mismo día
+    // (p.ej. dos "Retos Padel -6"), se añaden LOS DOS. Pero si reimportas el mismo extracto,
+    // no se duplica (se añade solo lo que falte respecto a lo que ya tienes).
+    const _clave = t => `${t.fecha}|${(t.desc||'').trim().toLowerCase()}|${t.tipo}|${t.importe}`;
+    const existCount = {}; transactions.forEach(t => { const k=_clave(t); existCount[k]=(existCount[k]||0)+1; });
+    const fileCount  = {}; nuevos.forEach(t => { const k=_clave(t); fileCount[k]=(fileCount[k]||0)+1; });
+    const aAgregar = {}; Object.keys(fileCount).forEach(k => { aAgregar[k] = Math.max(0, fileCount[k] - (existCount[k]||0)); });
+    const tomados = {}; const sinDup = [];
+    for (const t of nuevos) { const k=_clave(t); tomados[k]=tomados[k]||0; if (tomados[k] < aAgregar[k]) { sinDup.push(t); tomados[k]++; } }
     const dups = nuevos.length - sinDup.length;
     const otros = sinDup.filter(t => t.cat === 'Otros').length;
     const resumen = `Extracto de Bankinter (${formato === 'tarjeta' ? 'TARJETA' : 'CUENTA'}) leído:\n\n` +
